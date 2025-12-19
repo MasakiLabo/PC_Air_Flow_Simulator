@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PC Airflow Simulator</title>
+    
+    <!-- React & DOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        body { touch-action: manipulation; }
+        canvas { image-rendering: pixelated; }
+        .no-select { user-select: none; -webkit-user-select: none; }
+        /*通常時の見た目*/
+        a{
+          color:Orange;　
+          font-weight:bold;
+          transition:0.3s;/*ふわっといろを変えるアニメーション*/  
+        }
+        /*マウスが乗ったときの見た目(hover)*/
+       a:hover{
+            color:Green; /*マウスが乗るとグリーンとなる*/
+            text-decoration:none;/*下線を消す*/
+      }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 p-2 md:p-4 font-sans">
+
+    <!-- Introduction Section (Introduction for Blogger) -->
+    <!-- Added font-sans to ensure consistent font family with the app -->
+    <div class="max-w-4xl mx-auto mb-6 bg-white p-6 rounded-xl shadow-sm border border-gray-200 font-sans">
+        <h2 class="text-2xl font-bold text-gray-800 mb-3 flex items-center gap-2">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-500"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"></path><path d="M9.6 4.6A2 2 0 1 1 11 8H2"></path><path d="M12.6 19.4A2 2 0 1 0 14 16H2"></path></svg>
+            PC Airflow Simulator
+        </h2>
+        <p class="text-gray-600 mb-4 leading-relaxed">
+            詳細な解説は<a href="https://note.com/masaki_labo1103/n/nf96c35794909">note記事</a>を参照<br>
+          　自作PCのケース内エアフローと熱移動を、ブラウザ上で手軽にシミュレーションできるWebアプリです。<br>
+            ファンやパーツを配置するだけで、空気の流れ（ベクトル）や温度分布（サーモグラフィー）をリアルタイムに可視化します。
+        </p>
+        <div class="bg-blue-50 border border-blue-100 rounded-lg p-4">
+            <h3 class="font-bold text-gray-700 mb-2 text-sm">✨ 主な機能</h3>
+            <ul class="list-disc list-inside text-sm text-gray-600 space-y-1">
+                <li><strong>簡単な操作:</strong> パーツを選んでグリッドをタップするだけで配置完了。スマホ操作にも対応。</li>
+                <li><strong>リアルな物理演算:</strong> 流体力学に基づき、風の回り込みや熱伝導をシミュレート。</li>
+                <li><strong>詳細なカスタマイズ:</strong> ファンの風量・静圧や、CPU/GPUの発熱量を個別に設定可能。</li>
+                <li><strong>熱伝導の実装:</strong> ヒートシンクや壁を経由した放熱効果も再現。</li>
+            </ul>
+        </div>
+        <p class="text-xs text-gray-400 mt-4 text-center">
+            下部のシミュレーターが表示されない場合は、ページを再読み込みしてください。
+        </p>
+    </div>
+    <!-- End of Introduction -->
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        // --- Icons (Inline SVG Components) ---
+        const IconBase = ({ d, children, size = 20, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                {d ? <path d={d} /> : children}
+            </svg>
+        );
+
+        const Wind = (props) => <IconBase {...props}><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" /><path d="M9.6 4.6A2 2 0 1 1 11 8H2" /><path d="M12.6 19.4A2 2 0 1 0 14 16H2" /></IconBase>;
+        const Box = (props) => <IconBase {...props}><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></IconBase>;
+        const Zap = (props) => <IconBase {...props}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></IconBase>;
+        const Trash2 = (props) => <IconBase {...props}><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" /></IconBase>;
+        const RotateCw = (props) => <IconBase {...props}><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></IconBase>;
+        const Play = (props) => <IconBase {...props}><polygon points="5 3 19 12 5 21 5 3" /></IconBase>;
+        const Pause = (props) => <IconBase {...props}><rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" /></IconBase>;
+        const RefreshCw = (props) => <IconBase {...props}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M3 21v-5h5" /></IconBase>;
+        const Copy = (props) => <IconBase {...props}><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></IconBase>;
+        const MousePointer2 = (props) => <IconBase {...props}><path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z" /><path d="m13 13 6 6" /></IconBase>;
+        const Grid3X3 = (props) => <IconBase {...props}><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18" /><path d="M3 15h18" /><path d="M9 3v18" /><path d="M15 3v18" /></IconBase>;
+        const ArrowRight = (props) => <IconBase {...props}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></IconBase>;
+        const Info = (props) => <IconBase {...props}><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></IconBase>;
+        const Globe = (props) => <IconBase {...props}><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></IconBase>;
+
+
+        /**
+         * PC Airflow Simulator v14
+         * - Consistent Fonts in Intro Section
+         * - Includes HTML Entity Decoder to fix Blogger/CMS text mangling issues (e.g. &#12289;)
+         */
+
+        // --- Translations ---
+        const TRANSLATIONS = {
+            ja: {
+                title: "PC Airflow Sim v14",
+                simRunning: "実行中",
+                simPaused: "一時停止",
+                btnPause: "一時停止",
+                btnStart: "開始",
+                btnReset: "リセット",
+                toolbox: "ツールボックス",
+                tools: {
+                    fan: "Fan",
+                    wall: "Wall",
+                    heat: "Heat",
+                    sink: "Sink",
+                    delete: "削除"
+                },
+                rotation: "向き:",
+                tapChange: "タップで変更",
+                selectMode: "選択・移動",
+                properties: "プロパティ",
+                copy: "コピー",
+                rotate: "回転",
+                cfm: "風量 (CFM):",
+                pressure: "静圧 (mmH2O):",
+                watts: "発熱量 (W):",
+                heatsinkDesc: "放熱板と壁は熱を伝導します。放熱板は風を通しますが、抵抗があります。",
+                selectedCount: "選択数:",
+                pasteHint: "配置場所をタップ",
+                legend: "凡例 (Legend)",
+                legendCold: "Cold Air (冷気)",
+                legendHot: "Hot Air (暖気)",
+                legendVector: "Flow Vector (風向)",
+                helpTitle: "使い方",
+                helpSteps: [
+                    "ツールボックスからパーツを選択し、グリッドをタップして配置します。",
+                    "「選択・移動」モードでパーツを選択すると、詳細設定の変更や移動・コピーができます。",
+                    "Fanを選択中に「向き」ボタンで風向きを変更できます。",
+                    "ヒートシンク(Sink)は風を通しますが、壁(Wall)は風を遮断します。どちらも熱伝導に使えます。"
+                ],
+                emptySelection: "パーツを選択すると詳細が表示されます"
+            },
+            en: {
+                title: "PC Airflow Sim v14",
+                simRunning: "Running",
+                simPaused: "Paused",
+                btnPause: "Pause",
+                btnStart: "Start",
+                btnReset: "Reset",
+                toolbox: "Toolbox",
+                tools: {
+                    fan: "Fan",
+                    wall: "Wall",
+                    heat: "Heat",
+                    sink: "Sink",
+                    delete: "Delete"
+                },
+                rotation: "Rotation:",
+                tapChange: "Tap to change",
+                selectMode: "Select / Move",
+                properties: "Properties",
+                copy: "Copy",
+                rotate: "Rotate",
+                cfm: "Airflow (CFM):",
+                pressure: "Pressure (mmH2O):",
+                watts: "Heat Output (W):",
+                heatsinkDesc: "Walls and Heatsinks conduct heat. Heatsinks allow airflow with resistance.",
+                selectedCount: "Selected:",
+                pasteHint: "Tap to place",
+                legend: "Legend",
+                legendCold: "Cold Air",
+                legendHot: "Hot Air",
+                legendVector: "Flow Vector",
+                helpTitle: "How to Use",
+                helpSteps: [
+                    "Select a part from the toolbox and tap grid to place.",
+                    "Use 'Select / Move' mode to change properties, move or copy parts.",
+                    "Change Fan direction using the Rotation button while selected.",
+                    "Heatsinks allow airflow, while Walls block it. Both serve as thermal conductors."
+                ],
+                emptySelection: "Select a part to view properties"
+            }
+        };
+
+        // --- Constants ---
+        const N = 40; // Grid Size
+        const ITER = 10; // Solver Iterations
+
+        // Simulation Params
+        const DT = 0.1; 
+        const DIFF = 0.0001; 
+        const DAMPING = 0.99; 
+        const AMBIENT_TEMP = 25;
+        const MAX_TEMP = 90;
+
+        const IX = (x, y) => x + (N + 2) * y;
+        const SIZE = (N + 2) * (N + 2);
+
+        const COMPONENT_TYPES = {
+          EMPTY: 'empty',
+          WALL: 'wall',
+          FAN: 'fan',
+          HEAT: 'heat', 
+          HEATSINK: 'heatsink',
+        };
+
+        const DEFAULT_SPECS = {
+          fan: { cfm: 60, pressure: 2.0 },
+          heat: { watts: 100 },
+          heatsink: {},
+        };
+
+        const SimulationApp = () => {
+          // --- React State ---
+          const [lang, setLang] = useState('ja'); // Language State
+          const [showHelp, setShowHelp] = useState(true); // Help Toggle
+          const [isRunning, setIsRunning] = useState(true);
+          const [selectedTool, setSelectedTool] = useState(null);
+          const [selectedGroup, setSelectedGroup] = useState([]); 
+          const [toolRotation, setToolRotation] = useState(0); 
+          const [currentSpecs, setCurrentSpecs] = useState({ ...DEFAULT_SPECS });
+          const [selectedType, setSelectedType] = useState(null);
+
+          // --- Helper to decode HTML entities if Blogger mangles them ---
+          const decodeHtml = (html) => {
+              if (typeof html !== 'string') return html;
+              if (!html.includes('&')) return html;
+              const txt = document.createElement("textarea");
+              txt.innerHTML = html;
+              return txt.value;
+          };
+
+          const t = (key, subKey) => {
+              let val = TRANSLATIONS[lang][key];
+              if (subKey && val) val = val[subKey];
+              if (!val) return "";
+
+              // Apply decoding
+              if (Array.isArray(val)) {
+                  return val.map(item => decodeHtml(item));
+              }
+              return decodeHtml(val);
+          };
+
+          const canvasRef = useRef(null);
+          const requestRef = useRef();
+
+          // --- Physics Data ---
+          const physicsData = useRef({
+              u: new Float32Array(SIZE),       
+              v: new Float32Array(SIZE),       
+              u_prev: new Float32Array(SIZE),
+              v_prev: new Float32Array(SIZE),
+              dens: new Float32Array(SIZE),    
+              dens_prev: new Float32Array(SIZE),
+              s: new Int8Array(SIZE),          
+              components: new Array(SIZE).fill(null), 
+          });
+
+          const dragRef = useRef({
+              isDragging: false,
+              isDown: false,
+              startX: 0, startY: 0,
+              currX: 0, currY: 0,
+              dragGroup: [], 
+              isPasteMode: false,
+          });
+
+          // --- Fluid Solver Functions ---
+          const set_bnd = (b, x, s_map, conductive = false) => {
+              for (let i = 1; i <= N; i++) {
+                  x[IX(0, i)]     = (s_map[IX(0, i)]===1 && !conductive || b===1) ? -x[IX(1, i)] : x[IX(1, i)];
+                  x[IX(N + 1, i)] = (s_map[IX(N + 1, i)]===1 && !conductive || b===1) ? -x[IX(N, i)] : x[IX(N, i)];
+                  x[IX(i, 0)]     = (s_map[IX(i, 0)]===1 && !conductive || b===2) ? -x[IX(i, 1)] : x[IX(i, 1)];
+                  x[IX(i, N + 1)] = (s_map[IX(i, N + 1)]===1 && !conductive || b===2) ? -x[IX(i, N)] : x[IX(i, N)];
+              }
+              x[IX(0, 0)]         = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
+              x[IX(0, N + 1)]     = 0.5 * (x[IX(1, N + 1)] + x[IX(0, N)]);
+              x[IX(N + 1, 0)]     = 0.5 * (x[IX(N, 0)] + x[IX(N + 1, 1)]);
+              x[IX(N + 1, N + 1)] = 0.5 * (x[IX(N, N + 1)] + x[IX(N + 1, N)]);
+
+              if (!conductive) {
+                  for (let i = 1; i <= N; i++) {
+                      for (let j = 1; j <= N; j++) {
+                          if (s_map[IX(i, j)] === 1) {
+                              x[IX(i, j)] = 0; 
+                          }
+                      }
+                  }
+              }
+          };
+
+          const lin_solve = (b, x, x0, a, c, s_map, conductive = false) => {
+              const cRecip = 1.0 / c;
+              for (let k = 0; k < ITER; k++) {
+                  for (let j = 1; j <= N; j++) {
+                      for (let i = 1; i <= N; i++) {
+                          if (conductive || s_map[IX(i, j)] === 0) {
+                              x[IX(i, j)] = (x0[IX(i, j)] + a * (x[IX(i + 1, j)] + x[IX(i - 1, j)] + x[IX(i, j + 1)] + x[IX(i, j - 1)])) * cRecip;
+                          }
+                      }
+                  }
+                  set_bnd(b, x, s_map, conductive);
+              }
+          };
+
+          const diffuse = (b, x, x0, diff, dt, s_map, conductive = false) => {
+              const a = dt * diff * (N - 2) * (N - 2);
+              lin_solve(b, x, x0, a, 1 + 4 * a, s_map, conductive);
+          };
+
+          const project = (u, v, p, div, s_map) => {
+              for (let j = 1; j <= N; j++) {
+                  for (let i = 1; i <= N; i++) {
+                      if (s_map[IX(i, j)] === 0) {
+                          div[IX(i, j)] = -0.5 * (u[IX(i + 1, j)] - u[IX(i - 1, j)] + v[IX(i, j + 1)] - v[IX(i, j - 1)]) / N;
+                          p[IX(i, j)] = 0;
+                      }
+                  }
+              }
+              set_bnd(0, div, s_map);
+              set_bnd(0, p, s_map);
+              lin_solve(0, p, div, 1, 4, s_map, false);
+
+              for (let j = 1; j <= N; j++) {
+                  for (let i = 1; i <= N; i++) {
+                      if (s_map[IX(i, j)] === 0) {
+                          u[IX(i, j)] -= 0.5 * (p[IX(i + 1, j)] - p[IX(i - 1, j)]) * N;
+                          v[IX(i, j)] -= 0.5 * (p[IX(i, j + 1)] - p[IX(i, j - 1)]) * N;
+                      }
+                  }
+              }
+              set_bnd(1, u, s_map);
+              set_bnd(2, v, s_map);
+          };
+
+          const advect = (b, d, d0, u, v, dt, s_map, conductive = false) => {
+              let i0, j0, i1, j1;
+              let x, y, s0, t0, s1, t1;
+              const dt0 = dt * (N - 2);
+
+              for (let j = 1; j <= N; j++) {
+                  for (let i = 1; i <= N; i++) {
+                      x = i - dt0 * u[IX(i, j)];
+                      y = j - dt0 * v[IX(i, j)];
+                      
+                      if (x < 0.5) x = 0.5; if (x > N + 0.5) x = N + 0.5;
+                      i0 = Math.floor(x); i1 = i0 + 1;
+                      
+                      if (y < 0.5) y = 0.5; if (y > N + 0.5) y = N + 0.5;
+                      j0 = Math.floor(y); j1 = j0 + 1;
+                      
+                      s1 = x - i0; s0 = 1.0 - s1;
+                      t1 = y - j0; t0 = 1.0 - t1;
+                      
+                      d[IX(i, j)] = s0 * (t0 * d0[IX(i0, j0)] + t1 * d0[IX(i0, j1)]) +
+                                    s1 * (t0 * d0[IX(i1, j0)] + t1 * d0[IX(i1, j1)]);
+                  }
+              }
+              set_bnd(b, d, s_map, conductive);
+          };
+
+          // --- Particle System ---
+          const particles = useRef([]);
+          const initParticles = () => {
+              particles.current = [];
+              for(let i=0; i<400; i++) { 
+                  particles.current.push({
+                      x: Math.random() * N + 1,
+                      y: Math.random() * N + 1,
+                      life: Math.random() * 100
+                  });
+              }
+          };
+
+          // --- Initialization ---
+          const initSimulation = useCallback(() => {
+              const { u, v, u_prev, v_prev, dens, dens_prev, s, components } = physicsData.current;
+              u.fill(0); v.fill(0); u_prev.fill(0); v_prev.fill(0);
+              dens.fill(AMBIENT_TEMP); dens_prev.fill(AMBIENT_TEMP);
+              s.fill(0); components.fill(null);
+
+              // Default Walls
+              for (let i = 0; i < N + 2; i++) {
+                  s[IX(i, 0)] = 1; s[IX(i, N + 1)] = 1;
+                  s[IX(0, i)] = 1; s[IX(N + 1, i)] = 1;
+                  components[IX(i, 0)] = { type: COMPONENT_TYPES.WALL };
+                  components[IX(i, N+1)] = { type: COMPONENT_TYPES.WALL };
+                  components[IX(0, i)] = { type: COMPONENT_TYPES.WALL };
+                  components[IX(N+1, i)] = { type: COMPONENT_TYPES.WALL };
+              }
+              initParticles();
+              setIsRunning(true);
+          }, []);
+
+          useEffect(() => {
+              initSimulation();
+          }, [initSimulation]);
+
+          // --- Physics Loop ---
+          const stepPhysics = () => {
+              const P = physicsData.current;
+
+              // 1. Apply Forces
+              for (let j = 1; j <= N; j++) {
+                  for (let i = 1; i <= N; i++) {
+                      const idx = IX(i, j);
+                      const comp = P.components[idx];
+
+                      if (comp) {
+                          if (comp.type === COMPONENT_TYPES.HEAT) {
+                              const watts = comp.specs.watts || 100;
+                              P.dens[idx] += watts * 0.1 * DT; 
+                          }
+                          
+                          if (comp.type === COMPONENT_TYPES.FAN) {
+                              const cfm = comp.specs.cfm || 60;
+                              const pressure = comp.specs.pressure || 2.0; 
+                              const power = (cfm * 0.1) * (1 + pressure * 0.5) * DT; 
+                              
+                              let dx = 0, dy = 0;
+                              if (comp.rotation === 0) dy = -1; 
+                              if (comp.rotation === 1) dx = 1;  
+                              if (comp.rotation === 2) dy = 1;  
+                              if (comp.rotation === 3) dx = -1; 
+
+                              P.u[idx] += dx * power;
+                              P.v[idx] += dy * power;
+                          }
+                          
+                          if ([COMPONENT_TYPES.HEAT, COMPONENT_TYPES.HEATSINK].includes(comp.type)) {
+                              P.u[idx] *= 0.80; 
+                              P.v[idx] *= 0.80;
+                          }
+                      }
+                      
+                      P.dens[idx] += (AMBIENT_TEMP - P.dens[idx]) * 0.002;
+                  }
+              }
+
+              // 2. Fluid
+              let temp = P.u; P.u = P.u_prev; P.u_prev = temp;
+              temp = P.v; P.v = P.v_prev; P.v_prev = temp;
+              diffuse(1, P.u, P.u_prev, DIFF, DT, P.s, false);
+              diffuse(2, P.v, P.v_prev, DIFF, DT, P.s, false);
+              project(P.u, P.v, P.u_prev, P.v_prev, P.s);
+              temp = P.u; P.u = P.u_prev; P.u_prev = temp;
+              temp = P.v; P.v = P.v_prev; P.v_prev = temp;
+              advect(1, P.u, P.u_prev, P.u_prev, P.v_prev, DT, P.s, false);
+              advect(2, P.v, P.v_prev, P.u_prev, P.v_prev, DT, P.s, false);
+              project(P.u, P.v, P.u_prev, P.v_prev, P.s);
+
+              // 3. Heat
+              temp = P.dens; P.dens = P.dens_prev; P.dens_prev = temp;
+              diffuse(0, P.dens, P.dens_prev, DIFF * 5, DT, P.s, true); 
+              temp = P.dens; P.dens = P.dens_prev; P.dens_prev = temp;
+              advect(0, P.dens, P.dens_prev, P.u, P.v, DT, P.s, true);
+
+              for(let k=0; k<SIZE; k++) {
+                  P.u[k] *= DAMPING;
+                  P.v[k] *= DAMPING;
+              }
+              
+              // 4. Particles
+              particles.current.forEach(p => {
+                  const gx = Math.floor(p.x);
+                  const gy = Math.floor(p.y);
+                  if(gx>0 && gx<=N && gy>0 && gy<=N) {
+                      const idx = IX(gx, gy);
+                      p.x += P.u[idx] * 2.5; 
+                      p.y += P.v[idx] * 2.5;
+                  }
+                  p.x += (Math.random()-0.5)*0.02;
+                  p.y += (Math.random()-0.5)*0.02;
+                  p.life--;
+                  
+                  if (p.x<1 || p.x>N || p.y<1 || p.y>N || p.life<=0) {
+                      p.x = Math.random() * N + 1;
+                      p.y = Math.random() * N + 1;
+                      p.life = 100;
+                  }
+              });
+          };
+
+          const animate = useCallback(() => {
+              if (isRunning) stepPhysics();
+              draw();
+              requestRef.current = requestAnimationFrame(animate);
+          }, [isRunning]);
+
+          useEffect(() => {
+              requestRef.current = requestAnimationFrame(animate);
+              return () => cancelAnimationFrame(requestRef.current);
+          }, [animate]);
+
+          // --- Rendering ---
+          const draw = () => {
+              const canvas = canvasRef.current;
+              if (!canvas) return;
+              const ctx = canvas.getContext('2d');
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+              const { dens, components, s, u, v } = physicsData.current;
+              const cellW = canvas.width / (N + 2);
+              const cellH = canvas.height / (N + 2);
+
+              // 1. Grid
+              for (let j = 0; j < N + 2; j++) {
+                  for (let i = 0; i < N + 2; i++) {
+                      const idx = IX(i, j);
+                      const comp = components[idx];
+
+                      if (s[idx] === 1) {
+                          const temp = dens[idx];
+                          const val = Math.max(0, Math.min(1, (temp - AMBIENT_TEMP) / (MAX_TEMP - AMBIENT_TEMP)));
+                          const r = Math.floor(107 + (255-107)*val); 
+                          const g = Math.floor(114 * (1-val*0.8));
+                          const b = Math.floor(128 * (1-val*0.8));
+                          ctx.fillStyle = `rgb(${r},${g},${b})`;
+                          ctx.fillRect(i*cellW, j*cellH, cellW, cellH);
+                      } else {
+                          ctx.strokeStyle = '#E5E7EB'; 
+                          ctx.lineWidth = 0.5;
+                          ctx.strokeRect(i*cellW, j*cellH, cellW, cellH);
+                      }
+
+                      if (s[idx] === 0) {
+                          const temp = dens[idx];
+                          const val = Math.max(0, Math.min(1, (temp - AMBIENT_TEMP) / (MAX_TEMP - AMBIENT_TEMP)));
+                          
+                          if (val > 0.05) {
+                              let r,g,b;
+                              if (val < 0.3) { r=0; g=Math.floor(255*(val/0.3)); b=Math.floor(255*(1-(val/0.3))); } 
+                              else if (val < 0.6) { r=Math.floor(255*((val-0.3)/0.3)); g=255; b=0; } 
+                              else { r=255; g=Math.floor(255*(1-((val-0.6)/0.4))); b=0; } 
+                              
+                              ctx.fillStyle = `rgba(${r},${g},${b}, 0.3)`; 
+                              ctx.fillRect(i*cellW, j*cellH, cellW, cellH);
+                          }
+                      }
+
+                      // Pass 'temp' to drawComponent for heat visualization of components
+                      if (comp && comp.type !== COMPONENT_TYPES.WALL) {
+                          drawComponent(ctx, i, j, cellW, cellH, comp, dens[idx]);
+                      }
+                  }
+              }
+
+              // 2. Vectors
+              ctx.strokeStyle = 'rgba(50, 50, 50, 0.2)'; 
+              ctx.lineWidth = 1;
+              const skip = 2; 
+              for (let j = 1; j <= N; j+=skip) {
+                  for (let i = 1; i <= N; i+=skip) {
+                      const idx = IX(i, j);
+                      const vx = u[idx];
+                      const vy = v[idx];
+                      const speed = Math.sqrt(vx*vx + vy*vy);
+                      
+                      if (speed > 0.05 && s[idx]===0) {
+                          const cx = (i + 0.5) * cellW;
+                          const cy = (j + 0.5) * cellH;
+                          const scale = 30; 
+                          
+                          ctx.beginPath();
+                          ctx.moveTo(cx, cy);
+                          ctx.lineTo(cx + vx * scale, cy + vy * scale);
+                          ctx.stroke();
+                      }
+                  }
+              }
+
+              // 3. Particles
+              particles.current.forEach(p => {
+                  const gx = Math.floor(p.x);
+                  const gy = Math.floor(p.y);
+                  let temp = AMBIENT_TEMP;
+                  if(gx>0 && gx<=N && gy>0 && gy<=N) temp = dens[IX(gx, gy)];
+
+                  const t = Math.max(0, Math.min(1, (temp - AMBIENT_TEMP) / (MAX_TEMP - AMBIENT_TEMP)));
+                  let r, g, b;
+                  if (t < 0.5) {
+                       r = 0; g = Math.floor(255 * (t * 2)); b = Math.floor(255 * (1 - t * 2));
+                  } else {
+                       r = Math.floor(255 * ((t - 0.5) * 2)); g = Math.floor(255 * (1 - (t - 0.5) * 2)); b = 0;
+                  }
+
+                  ctx.fillStyle = `rgb(${r},${g},${b})`;
+                  ctx.beginPath();
+                  ctx.arc(p.x * cellW, p.y * cellH, 2.5, 0, Math.PI*2);
+                  ctx.fill();
+              });
+
+              // 4. Selection
+              if (selectedGroup.length > 0 && !dragRef.current.isPasteMode) {
+                  ctx.strokeStyle = '#F59E0B'; 
+                  ctx.lineWidth = 2;
+                  ctx.beginPath();
+                  selectedGroup.forEach(p => ctx.rect(p.x * cellW, p.y * cellH, cellW, cellH));
+                  ctx.stroke();
+              }
+              
+              if (dragRef.current.isPasteMode) {
+                   const { currX, startX, currY, startY, dragGroup } = dragRef.current;
+                   const dx = currX - startX;
+                   const dy = currY - startY;
+                   dragGroup.forEach(item => {
+                       const tx = item.x + dx;
+                       const ty = item.y + dy;
+                       if(tx>=0 && tx<N+2 && ty>=0 && ty<N+2) {
+                           ctx.globalAlpha = 0.6;
+                           drawComponent(ctx, tx, ty, cellW, cellH, item.data, AMBIENT_TEMP); // Preview uses ambient temp
+                           ctx.globalAlpha = 1.0;
+                           ctx.strokeStyle = '#F59E0B';
+                           ctx.strokeRect(tx*cellW, ty*cellH, cellW, cellH);
+                       }
+                   });
+              }
+          };
+
+          const drawComponent = (ctx, x, y, w, h, comp, temp) => {
+              const cx = x * w;
+              const cy = y * h;
+              
+              if (comp.type === COMPONENT_TYPES.FAN) {
+                  ctx.fillStyle = '#3B82F6';
+                  ctx.fillRect(cx, cy, w, h);
+                  ctx.save();
+                  ctx.translate(cx + w/2, cy + h/2);
+                  ctx.rotate((comp.rotation * 90) * Math.PI / 180);
+                  ctx.fillStyle = 'white';
+                  ctx.beginPath();
+                  ctx.moveTo(0, -h/3);
+                  ctx.lineTo(w/4, h/4);
+                  ctx.lineTo(0, 0); 
+                  ctx.lineTo(-w/4, h/4);
+                  ctx.fill();
+                  ctx.restore();
+              } else if (comp.type === COMPONENT_TYPES.HEATSINK) {
+                  // Dynamic color based on temp
+                  const val = Math.max(0, Math.min(1, (temp - AMBIENT_TEMP) / (MAX_TEMP - AMBIENT_TEMP)));
+                  // Base Gray #9CA3AF (156,163,175) -> Hot Redish
+                  const r = Math.floor(156 + (255-156)*val); 
+                  const g = Math.floor(163 * (1-val*0.8));
+                  const b = Math.floor(175 * (1-val*0.8));
+                  
+                  ctx.fillStyle = `rgb(${r},${g},${b})`;
+                  ctx.fillRect(cx, cy, w, h);
+                  
+                  // Fins
+                  ctx.fillStyle = 'rgba(75, 85, 99, 0.6)'; // Dark gray with opacity
+                  for(let k=1; k<3; k++) ctx.fillRect(cx + k*(w/3), cy, 1, h);
+
+              } else if (comp.type === COMPONENT_TYPES.HEAT) {
+                  ctx.fillStyle = '#EF4444';
+                  ctx.fillRect(cx, cy, w, h);
+                  ctx.fillStyle = 'white';
+                  ctx.font = '10px Arial';
+                  ctx.textAlign = 'center';
+                  ctx.fillText("H", cx + w/2, cy + h*0.75);
+              }
+          };
+
+          // --- Interaction ---
+          const getPos = (e) => {
+              const rect = canvasRef.current.getBoundingClientRect();
+              const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+              const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+              return {
+                  x: Math.floor((clientX - rect.left) / (rect.width / (N + 2))),
+                  y: Math.floor((clientY - rect.top) / (rect.height / (N + 2)))
+              };
+          };
+
+          const getConnectedGroup = (sx, sy, type) => {
+              const { components } = physicsData.current;
+              const group = [];
+              const queue = [{x:sx, y:sy}];
+              const visited = new Set([IX(sx, sy)]);
+              while(queue.length > 0) {
+                  const {x, y} = queue.shift();
+                  group.push({x, y});
+                  [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx, dy]) => {
+                      const nx = x + dx, ny = y + dy;
+                      if (nx>=0 && nx<N+2 && ny>=0 && ny<N+2) {
+                          const idx = IX(nx, ny);
+                          if(!visited.has(idx) && components[idx] && components[idx].type === type) {
+                              visited.add(idx);
+                              queue.push({x:nx, y:ny});
+                          }
+                      }
+                  });
+              }
+              return group;
+          };
+
+          const handleMouseDown = (e) => {
+              const {x, y} = getPos(e);
+              if(x<0 || x>=N+2 || y<0 || y>=N+2) return;
+              const { components, s } = physicsData.current;
+
+              if (dragRef.current.isPasteMode) {
+                  const { dragGroup, startX, startY } = dragRef.current;
+                  const dx = x - startX; const dy = y - startY;
+                  dragGroup.forEach(item => {
+                      const nx = item.x + dx; const ny = item.y + dy;
+                      if (nx>=0 && nx<N+2 && ny>=0 && ny<N+2) {
+                          const idx = IX(nx, ny);
+                          components[idx] = { ...item.data, specs: {...item.data.specs} };
+                          s[idx] = (item.data.type === COMPONENT_TYPES.WALL) ? 1 : 0;
+                      }
+                  });
+                  dragRef.current.isPasteMode = false;
+                  dragRef.current.isDragging = false;
+                  return;
+              }
+
+              if (selectedTool) {
+                  applyTool(x, y);
+                  dragRef.current.isDown = true;
+              } else {
+                  const comp = components[IX(x, y)];
+                  if (comp) {
+                      const group = getConnectedGroup(x, y, comp.type);
+                      dragRef.current = {
+                          isDragging: false, isDown: true,
+                          startX: x, startY: y, currX: x, currY: y,
+                          dragGroup: group.map(p => ({ x: p.x, y: p.y, data: { ...components[IX(p.x, p.y)] } })),
+                          isPasteMode: false
+                      };
+                      setSelectedGroup(group);
+                      setSelectedType(comp.type);
+                      const firstSpec = comp.specs || {};
+                      setCurrentSpecs({ ...DEFAULT_SPECS, ...firstSpec, ...{
+                          fan: { ...DEFAULT_SPECS.fan, ...firstSpec },
+                          heat: { ...DEFAULT_SPECS.heat, ...firstSpec },
+                      }});
+                  } else {
+                      setSelectedGroup([]);
+                      setSelectedType(null);
+                  }
+              }
+          };
+
+          const handleMouseMove = (e) => {
+              const {x, y} = getPos(e);
+              if (dragRef.current.isPasteMode) {
+                   dragRef.current.currX = x; dragRef.current.currY = y;
+                   dragRef.current.isDragging = true;
+                   return;
+              }
+              if (selectedTool && dragRef.current.isDown) {
+                  if(x>=0 && x<N+2 && y>=0 && y<N+2) applyTool(x, y);
+              }
+              if (!selectedTool && dragRef.current.isDown && !dragRef.current.isPasteMode) {
+                   if (!dragRef.current.isDragging && (x!==dragRef.current.startX || y!==dragRef.current.startY)) {
+                       dragRef.current.isDragging = true;
+                       const { components, s } = physicsData.current;
+                       dragRef.current.dragGroup.forEach(p => {
+                           const idx = IX(p.x, p.y);
+                           components[idx] = null; s[idx] = 0;
+                       });
+                   }
+                   if(dragRef.current.isDragging) {
+                       dragRef.current.currX = x; dragRef.current.currY = y;
+                   }
+              }
+          };
+
+          const handleMouseUp = () => {
+              if(dragRef.current.isPasteMode) return;
+              if (dragRef.current.isDragging && !selectedTool) {
+                  const { currX, startX, currY, startY, dragGroup } = dragRef.current;
+                  const dx = currX - startX; const dy = currY - startY;
+                  const { components, s } = physicsData.current;
+                  dragGroup.forEach(item => {
+                      const nx = item.x + dx; const ny = item.y + dy;
+                      if (nx>=0 && nx<N+2 && ny>=0 && ny<N+2) {
+                          const idx = IX(nx, ny);
+                          components[idx] = item.data;
+                          s[idx] = (item.data.type === COMPONENT_TYPES.WALL) ? 1 : 0;
+                      }
+                  });
+                  const newGroup = [];
+                  dragGroup.forEach(item => {
+                      const nx = item.x + dx; const ny = item.y + dy;
+                      if(nx>=0 && nx<N+2 && ny>=0 && ny<N+2) newGroup.push({x:nx, y:ny});
+                  });
+                  setSelectedGroup(newGroup);
+              }
+              dragRef.current.isDown = false;
+              dragRef.current.isDragging = false;
+          };
+
+          const applyTool = (x, y) => {
+              const idx = IX(x, y);
+              const { components, s } = physicsData.current;
+              if (selectedTool === 'delete') {
+                  components[idx] = null; s[idx] = 0;
+              } else {
+                  s[idx] = (selectedTool === COMPONENT_TYPES.WALL) ? 1 : 0;
+                  components[idx] = {
+                      type: selectedTool,
+                      rotation: selectedTool === COMPONENT_TYPES.FAN ? toolRotation : 0,
+                      specs: DEFAULT_SPECS[selectedTool] ? { ...DEFAULT_SPECS[selectedTool] } : {}
+                  };
+              }
+          };
+
+          const handleCopy = () => {
+              if (selectedGroup.length === 0) return;
+              const { components } = physicsData.current;
+              const groupData = selectedGroup.map(p => ({ x: p.x, y: p.y, data: { ...components[IX(p.x, p.y)] } }));
+              const minX = Math.min(...groupData.map(i => i.x));
+              const minY = Math.min(...groupData.map(i => i.y));
+              const normGroup = groupData.map(i => ({ x: i.x - minX, y: i.y - minY, data: i.data }));
+              dragRef.current = {
+                  isDragging: true, isPasteMode: true,
+                  startX: 0, startY: 0, currX: 0, currY: 0,
+                  dragGroup: normGroup, isDown: false
+              };
+              setSelectedTool(null);
+          };
+
+          const updateSpecs = (key, val) => {
+              const v = parseFloat(val);
+              setCurrentSpecs(prev => ({...prev, [key]: v}));
+              const { components } = physicsData.current;
+              selectedGroup.forEach(p => {
+                  const c = components[IX(p.x, p.y)];
+                  if(c) {
+                      if(!c.specs) c.specs = {};
+                      c.specs[key] = v;
+                  }
+              });
+          };
+
+          const rotateSelection = () => {
+              if(selectedTool === COMPONENT_TYPES.FAN) {
+                  setToolRotation(p => (p+1)%4);
+              } else if (selectedType === COMPONENT_TYPES.FAN && selectedGroup.length > 0) {
+                  const { components } = physicsData.current;
+                  const first = components[IX(selectedGroup[0].x, selectedGroup[0].y)];
+                  const newRot = (first.rotation + 1) % 4;
+                  selectedGroup.forEach(p => {
+                      const c = components[IX(p.x, p.y)];
+                      if(c) c.rotation = newRot;
+                  });
+              }
+          };
+
+          const getRotationIcon = (rot) => {
+              const styles = ['rotate-0', 'rotate-90', 'rotate-180', '-rotate-90'];
+              return <div className={`transform ${styles[rot]} transition-all`}><Wind size={20} /></div>;
+          };
+
+          return (
+            <div className="flex flex-col w-full max-w-4xl mx-auto bg-gray-100 p-2 md:p-4 rounded-xl shadow-lg font-sans text-sm select-none">
+              
+              {/* Header: Title & Language/Help */}
+              <div className="flex justify-between items-center mb-4 bg-white p-3 rounded-lg shadow-sm">
+                  <h1 className="font-bold text-xl flex items-center gap-2 text-gray-700">
+                      <Wind className="text-blue-500" /> {t('title')}
+                  </h1>
+                  <div className="flex gap-2">
+                      <button onClick={() => setShowHelp(!showHelp)} className="p-2 bg-gray-100 hover:bg-gray-200 rounded-full text-gray-600 transition-colors" title="Help">
+                          <Info size={18}/>
+                      </button>
+                      <button onClick={() => setLang(lang === 'ja' ? 'en' : 'ja')} className="flex items-center gap-1 px-3 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-full font-bold transition-colors">
+                          <Globe size={14}/> {lang === 'ja' ? 'EN' : 'JP'}
+                      </button>
+                  </div>
+              </div>
+
+              {/* Instructions Panel (Collapsible) */}
+              {showHelp && (
+                  <div className="mb-4 bg-blue-50 border border-blue-100 p-4 rounded-lg text-gray-700 animate-in fade-in slide-in-from-top-2">
+                      <h3 className="font-bold mb-2 flex items-center gap-2"><Info size={16}/> {t('helpTitle')}</h3>
+                      <ol className="list-decimal list-inside space-y-1 text-xs md:text-sm">
+                          {t('helpSteps').map((step, i) => (
+                              <li key={i}>{step}</li>
+                          ))}
+                      </ol>
+                  </div>
+              )}
+
+              <div className="flex flex-col md:flex-row gap-4">
+                  {/* Canvas Area */}
+                  <div className="flex-grow flex flex-col items-center justify-center bg-white p-2 rounded-lg border border-gray-300 relative">
+                     <div className="mb-2 w-full flex justify-between items-center text-gray-600">
+                        <div className="text-xs font-mono font-bold bg-gray-100 px-2 py-1 rounded">
+                            {isRunning ? <span className="text-green-600">● {t('simRunning')}</span> : <span className="text-red-500">❚❚ {t('simPaused')}</span>}
+                        </div>
+                     </div>
+                     <div className="relative w-full aspect-square max-w-[500px] border border-slate-200 rounded shadow-inner bg-white">
+                        <canvas 
+                            ref={canvasRef}
+                            width={630} height={630} 
+                            className="w-full h-full block touch-none cursor-crosshair"
+                            onMouseDown={handleMouseDown}
+                            onMouseMove={handleMouseMove}
+                            onMouseUp={handleMouseUp}
+                            onMouseLeave={handleMouseUp}
+                            onTouchStart={handleMouseDown}
+                            onTouchMove={(e) => { e.preventDefault(); handleMouseMove(e); }}
+                            onTouchEnd={handleMouseUp}
+                        />
+                        {dragRef.current.isPasteMode && (
+                            <div className="absolute top-2 left-2 bg-blue-600 text-white text-xs px-2 py-1 rounded shadow animate-pulse pointer-events-none">
+                                {t('pasteHint')}
+                            </div>
+                        )}
+                     </div>
+                     <div className="flex gap-4 mt-4 w-full justify-center">
+                         <button onClick={() => setIsRunning(!isRunning)} className="flex items-center gap-2 px-6 py-2 bg-white border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all text-sm font-bold text-gray-700">
+                             {isRunning ? <Pause size={18} /> : <Play size={18} />} {isRunning ? t('btnPause') : t('btnStart')}
+                         </button>
+                         <button onClick={initSimulation} className="flex items-center gap-2 px-6 py-2 bg-white border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all text-sm font-bold text-gray-700 text-gray-600">
+                             <RefreshCw size={18} /> {t('btnReset')}
+                         </button>
+                     </div>
+                  </div>
+
+                  {/* Sidebar */}
+                  <div className="md:w-72 flex flex-col gap-4">
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                        <h3 className="font-bold mb-3 text-xs text-gray-400 uppercase tracking-wider">{t('toolbox')}</h3>
+                        <div className="grid grid-cols-4 gap-2">
+                            <ToolButton active={selectedTool === COMPONENT_TYPES.FAN} onClick={() => setSelectedTool(COMPONENT_TYPES.FAN)} icon={<Wind size={18} />} label={t('tools', 'fan')} />
+                            <ToolButton active={selectedTool === COMPONENT_TYPES.WALL} onClick={() => setSelectedTool(COMPONENT_TYPES.WALL)} icon={<Box size={18} />} label={t('tools', 'wall')} />
+                            <ToolButton active={selectedTool === COMPONENT_TYPES.HEAT} onClick={() => setSelectedTool(COMPONENT_TYPES.HEAT)} icon={<Zap size={18} />} label={t('tools', 'heat')} />
+                            <ToolButton active={selectedTool === COMPONENT_TYPES.HEATSINK} onClick={() => setSelectedTool(COMPONENT_TYPES.HEATSINK)} icon={<Grid3X3 size={18} />} label={t('tools', 'sink')} />
+                            <ToolButton active={selectedTool === 'delete'} onClick={() => setSelectedTool('delete')} icon={<Trash2 size={18} />} label={t('tools', 'delete')} color="text-red-600 col-span-2" />
+                        </div>
+                        
+                        {selectedTool === COMPONENT_TYPES.FAN && (
+                             <div className="mt-3 flex items-center justify-between bg-blue-50 p-2 rounded border border-blue-100">
+                                <span className="text-xs font-bold text-blue-800">{t('rotation')}</span>
+                                <button onClick={rotateSelection} className="p-1 hover:bg-blue-200 rounded transition-colors">
+                                    {getRotationIcon(toolRotation)}
+                                </button>
+                                <span className="text-[10px] text-blue-600">{t('tapChange')}</span>
+                             </div>
+                        )}
+
+                        <button onClick={() => { setSelectedTool(null); setSelectedGroup([]); }} className={`w-full mt-3 py-2 text-center text-xs font-bold border rounded transition-colors flex items-center justify-center gap-2 ${selectedTool === null ? 'bg-amber-100 border-amber-300 text-amber-800 ring-2 ring-amber-200' : 'bg-gray-50 text-gray-500 hover:bg-gray-100'}`}>
+                            <MousePointer2 size={16}/> {t('selectMode')}
+                        </button>
+                    </div>
+
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 flex-grow">
+                        <h3 className="font-bold mb-3 text-xs text-gray-400 uppercase tracking-wider">{t('properties')}</h3>
+                        {selectedGroup.length > 0 && selectedType ? (
+                            <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
+                                <div className="flex items-center justify-between border-b pb-2">
+                                    <span className="font-bold text-gray-700 flex items-center gap-2">
+                                        {selectedType.toUpperCase()}
+                                    </span>
+                                    <div className="flex gap-1">
+                                        <button onClick={handleCopy} className="p-1.5 bg-gray-100 hover:bg-gray-200 rounded text-gray-600 border border-gray-200" title={t('copy')}>
+                                            <Copy size={14}/>
+                                        </button>
+                                        {selectedType === COMPONENT_TYPES.FAN && (
+                                            <button onClick={rotateSelection} className="p-1.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded border border-blue-200" title={t('rotate')}>
+                                                <RotateCw size={14} />
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                                
+                                {selectedType === COMPONENT_TYPES.FAN ? (
+                                    <>
+                                         <div>
+                                            <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('cfm')} <span className="text-blue-600">{currentSpecs.cfm}</span></label>
+                                            <input type="range" min="10" max="200" value={currentSpecs.cfm||60} 
+                                                onChange={(e) => updateSpecs('cfm', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
+                                        </div>
+                                        <div>
+                                            <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('pressure')} <span className="text-blue-600">{currentSpecs.pressure}</span></label>
+                                            <input type="range" min="0.5" max="5.0" step="0.1" value={currentSpecs.pressure||2.0} 
+                                                onChange={(e) => updateSpecs('pressure', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
+                                        </div>
+                                    </>
+                                ) : selectedType === COMPONENT_TYPES.HEAT ? (
+                                    <div>
+                                        <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('watts')} <span className="text-orange-600">{currentSpecs.watts}</span></label>
+                                        <input type="range" min="10" max="1000" step="10" value={currentSpecs.watts||100} 
+                                            onChange={(e) => updateSpecs('watts', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-500"/>
+                                    </div>
+                                ) : (
+                                    <div className="text-xs text-gray-500 leading-relaxed">
+                                         {t('heatsinkDesc')}
+                                    </div>
+                                )}
+                                <div className="bg-gray-50 p-2 rounded text-[10px] text-gray-500 border border-gray-100">
+                                    {t('selectedCount')} {selectedGroup.length}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="h-40 flex flex-col items-center justify-center text-gray-300 text-xs text-center border-2 border-dashed border-gray-100 rounded">
+                                {dragRef.current.isPasteMode ? (
+                                    <div className="text-blue-500 font-bold animate-pulse">{t('pasteHint')}</div>
+                                ) : (
+                                    <>
+                                        <MousePointer2 size={24} className="mb-2 opacity-20"/>
+                                        {t('emptySelection')}
+                                    </>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Legend in Sidebar */}
+                    <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-200">
+                        <h3 className="font-bold mb-2 text-xs text-gray-400 uppercase tracking-wider">{t('legend')}</h3>
+                        <div className="text-xs text-gray-600 space-y-1">
+                            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-blue-500"></div> {t('legendCold')}</div>
+                            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-red-500"></div> {t('legendHot')}</div>
+                            <div className="flex items-center gap-2"><ArrowRight size={12}/> {t('legendVector')}</div>
+                        </div>
+                    </div>
+                  </div>
+              </div>
+            </div>
+          );
+        };
+
+        const ToolButton = ({ active, onClick, icon, label, color }) => (
+            <button onClick={onClick} className={`flex flex-col items-center justify-center p-2 rounded-lg border transition-all duration-200 ${active ? 'bg-blue-50 border-blue-400 text-blue-700 shadow-inner' : 'bg-white border-gray-100 text-gray-600 hover:bg-gray-50 hover:border-gray-300 shadow-sm'} ${color || ''}`}>
+                <div className="mb-1">{icon}</div>
+                <span className="text-[10px] font-bold">{label}</span>
+            </button>
+        );
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<SimulationApp />);
+    </script>
+</body>
+</html>
