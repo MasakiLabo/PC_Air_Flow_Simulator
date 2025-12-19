@@ -51,21 +51,23 @@
         const ArrowRight = (props) => <IconBase {...props}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></IconBase>;
         const Info = (props) => <IconBase {...props}><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></IconBase>;
         const Globe = (props) => <IconBase {...props}><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></IconBase>;
+        const X = (props) => <IconBase {...props}><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></IconBase>;
 
 
         /**
-         * PC Airflow Simulator v14 (App Only)
+         * PC Airflow Simulator v15
          */
 
         // --- Translations ---
         const TRANSLATIONS = {
             ja: {
-                title: "PC Airflow Sim v14",
+                title: "PC Airflow Sim",
                 simRunning: "実行中",
                 simPaused: "一時停止",
                 btnPause: "一時停止",
                 btnStart: "開始",
                 btnReset: "リセット",
+                btnHelp: "使い方",
                 toolbox: "ツールボックス",
                 tools: {
                     fan: "Fan",
@@ -100,12 +102,13 @@
                 emptySelection: "パーツを選択すると詳細が表示されます"
             },
             en: {
-                title: "PC Airflow Sim v14",
+                title: "PC Airflow Sim",
                 simRunning: "Running",
                 simPaused: "Paused",
                 btnPause: "Pause",
                 btnStart: "Start",
                 btnReset: "Reset",
+                btnHelp: "Help",
                 toolbox: "Toolbox",
                 tools: {
                     fan: "Fan",
@@ -172,7 +175,7 @@
         const SimulationApp = () => {
           // --- React State ---
           const [lang, setLang] = useState('ja'); // Language State
-          const [showHelp, setShowHelp] = useState(true); // Help Toggle
+          const [showHelp, setShowHelp] = useState(false); // Help Toggle (Default Hidden)
           const [isRunning, setIsRunning] = useState(true);
           const [selectedTool, setSelectedTool] = useState(null);
           const [selectedGroup, setSelectedGroup] = useState([]); 
@@ -822,8 +825,8 @@
                       <Wind className="text-blue-500" /> {t('title')}
                   </h1>
                   <div className="flex gap-2">
-                      <button onClick={() => setShowHelp(!showHelp)} className="p-2 bg-gray-100 hover:bg-gray-200 rounded-full text-gray-600 transition-colors" title="Help">
-                          <Info size={18}/>
+                      <button onClick={() => setShowHelp(!showHelp)} className={`flex items-center gap-1 px-3 py-1 rounded-full font-bold transition-colors border ${showHelp ? 'bg-blue-100 border-blue-300 text-blue-700' : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'}`} title="Help">
+                          <Info size={14}/> {t('btnHelp')}
                       </button>
                       <button onClick={() => setLang(lang === 'ja' ? 'en' : 'ja')} className="flex items-center gap-1 px-3 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-full font-bold transition-colors">
                           <Globe size={14}/> {lang === 'ja' ? 'EN' : 'JP'}
@@ -833,8 +836,13 @@
 
               {/* Instructions Panel (Collapsible) */}
               {showHelp && (
-                  <div className="mb-4 bg-blue-50 border border-blue-100 p-4 rounded-lg text-gray-700 animate-in fade-in slide-in-from-top-2">
-                      <h3 className="font-bold mb-2 flex items-center gap-2"><Info size={16}/> {t('helpTitle')}</h3>
+                  <div className="mb-4 bg-blue-50 border border-blue-100 p-4 rounded-lg text-gray-700 animate-in fade-in slide-in-from-top-2 relative">
+                      <div className="flex justify-between items-start mb-2">
+                          <h3 className="font-bold flex items-center gap-2"><Info size={16}/> {t('helpTitle')}</h3>
+                          <button onClick={() => setShowHelp(false)} className="text-gray-400 hover:text-gray-600 hover:bg-blue-100 rounded p-1 transition-colors">
+                            <X size={16} />
+                          </button>
+                      </div>
                       <ol className="list-decimal list-inside space-y-1 text-xs md:text-sm">
                           {t('helpSteps').map((step, i) => (
                               <li key={i}>{step}</li>
