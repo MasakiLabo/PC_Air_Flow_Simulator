@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PC Airflow Simulator</title>
+    <title>PC Airflow Simulator App</title>
     
     <!-- React & DOM -->
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -16,16 +16,14 @@
     <script src="https://cdn.tailwindcss.com"></script>
 
     <style>
-        body { touch-action: manipulation; }
+        body { touch-action: manipulation; margin: 0; padding: 0; }
         canvas { image-rendering: pixelated; }
         .no-select { user-select: none; -webkit-user-select: none; }
-       
+        /* iframe内での表示を考慮し、背景を透過または白に設定 */
+        html, body { background-color: transparent; }
     </style>
 </head>
 <body class="bg-gray-100 text-gray-800 p-2 md:p-4 font-sans">
-
-          
-    <!-- End of Introduction -->
 
     <div id="root"></div>
 
@@ -56,9 +54,7 @@
 
 
         /**
-         * PC Airflow Simulator v14
-         * - Consistent Fonts in Intro Section
-         * - Includes HTML Entity Decoder to fix Blogger/CMS text mangling issues (e.g. &#12289;)
+         * PC Airflow Simulator v14 (App Only)
          */
 
         // --- Translations ---
@@ -210,13 +206,13 @@
 
           // --- Physics Data ---
           const physicsData = useRef({
-              u: new Float32Array(SIZE),       
-              v: new Float32Array(SIZE),       
+              u: new Float32Array(SIZE),        
+              v: new Float32Array(SIZE),        
               u_prev: new Float32Array(SIZE),
               v_prev: new Float32Array(SIZE),
-              dens: new Float32Array(SIZE),    
+              dens: new Float32Array(SIZE),     
               dens_prev: new Float32Array(SIZE),
-              s: new Int8Array(SIZE),          
+              s: new Int8Array(SIZE),           
               components: new Array(SIZE).fill(null), 
           });
 
@@ -232,14 +228,14 @@
           // --- Fluid Solver Functions ---
           const set_bnd = (b, x, s_map, conductive = false) => {
               for (let i = 1; i <= N; i++) {
-                  x[IX(0, i)]     = (s_map[IX(0, i)]===1 && !conductive || b===1) ? -x[IX(1, i)] : x[IX(1, i)];
+                  x[IX(0, i)]       = (s_map[IX(0, i)]===1 && !conductive || b===1) ? -x[IX(1, i)] : x[IX(1, i)];
                   x[IX(N + 1, i)] = (s_map[IX(N + 1, i)]===1 && !conductive || b===1) ? -x[IX(N, i)] : x[IX(N, i)];
-                  x[IX(i, 0)]     = (s_map[IX(i, 0)]===1 && !conductive || b===2) ? -x[IX(i, 1)] : x[IX(i, 1)];
+                  x[IX(i, 0)]       = (s_map[IX(i, 0)]===1 && !conductive || b===2) ? -x[IX(i, 1)] : x[IX(i, 1)];
                   x[IX(i, N + 1)] = (s_map[IX(i, N + 1)]===1 && !conductive || b===2) ? -x[IX(i, N)] : x[IX(i, N)];
               }
-              x[IX(0, 0)]         = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
-              x[IX(0, N + 1)]     = 0.5 * (x[IX(1, N + 1)] + x[IX(0, N)]);
-              x[IX(N + 1, 0)]     = 0.5 * (x[IX(N, 0)] + x[IX(N + 1, 1)]);
+              x[IX(0, 0)]          = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
+              x[IX(0, N + 1)]      = 0.5 * (x[IX(1, N + 1)] + x[IX(0, N)]);
+              x[IX(N + 1, 0)]      = 0.5 * (x[IX(N, 0)] + x[IX(N + 1, 1)]);
               x[IX(N + 1, N + 1)] = 0.5 * (x[IX(N, N + 1)] + x[IX(N + 1, N)]);
 
               if (!conductive) {
@@ -543,9 +539,9 @@
                   const t = Math.max(0, Math.min(1, (temp - AMBIENT_TEMP) / (MAX_TEMP - AMBIENT_TEMP)));
                   let r, g, b;
                   if (t < 0.5) {
-                       r = 0; g = Math.floor(255 * (t * 2)); b = Math.floor(255 * (1 - t * 2));
+                        r = 0; g = Math.floor(255 * (t * 2)); b = Math.floor(255 * (1 - t * 2));
                   } else {
-                       r = Math.floor(255 * ((t - 0.5) * 2)); g = Math.floor(255 * (1 - (t - 0.5) * 2)); b = 0;
+                        r = Math.floor(255 * ((t - 0.5) * 2)); g = Math.floor(255 * (1 - (t - 0.5) * 2)); b = 0;
                   }
 
                   ctx.fillStyle = `rgb(${r},${g},${b})`;
@@ -933,16 +929,16 @@
                                 
                                 {selectedType === COMPONENT_TYPES.FAN ? (
                                     <>
-                                         <div>
-                                            <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('cfm')} <span className="text-blue-600">{currentSpecs.cfm}</span></label>
-                                            <input type="range" min="10" max="200" value={currentSpecs.cfm||60} 
-                                                onChange={(e) => updateSpecs('cfm', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
-                                        </div>
-                                        <div>
-                                            <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('pressure')} <span className="text-blue-600">{currentSpecs.pressure}</span></label>
-                                            <input type="range" min="0.5" max="5.0" step="0.1" value={currentSpecs.pressure||2.0} 
-                                                onChange={(e) => updateSpecs('pressure', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
-                                        </div>
+                                             <div>
+                                                <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('cfm')} <span className="text-blue-600">{currentSpecs.cfm}</span></label>
+                                                <input type="range" min="10" max="200" value={currentSpecs.cfm||60} 
+                                                    onChange={(e) => updateSpecs('cfm', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
+                                            </div>
+                                            <div>
+                                                <label className="text-xs font-bold text-gray-600 flex justify-between mb-1">{t('pressure')} <span className="text-blue-600">{currentSpecs.pressure}</span></label>
+                                                <input type="range" min="0.5" max="5.0" step="0.1" value={currentSpecs.pressure||2.0} 
+                                                    onChange={(e) => updateSpecs('pressure', e.target.value)} className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"/>
+                                            </div>
                                     </>
                                 ) : selectedType === COMPONENT_TYPES.HEAT ? (
                                     <div>
